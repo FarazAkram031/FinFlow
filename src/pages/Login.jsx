@@ -10,16 +10,22 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const result = login({ email, password });
-    if (!result.success) {
-      setError(result.error);
-      return;
+    setSubmitting(true);
+    try {
+      const result = await login({ email, password });
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      navigate('/dashboard', { replace: true });
+    } finally {
+      setSubmitting(false);
     }
-    navigate('/dashboard', { replace: true });
   };
 
   return (
@@ -48,8 +54,8 @@ export default function Login() {
 
           <div className="grid grid-cols-2 gap-4 pt-2">
             <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
-              <p className="text-2xl font-bold text-white">100%</p>
-              <p className="text-xs text-slate-400 mt-1">Client-side LocalStorage</p>
+              <p className="text-2xl font-bold text-white">PostgreSQL</p>
+              <p className="text-xs text-slate-400 mt-1">REST API &amp; JWT Auth</p>
             </div>
             <div className="p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
               <p className="text-2xl font-bold text-emerald-400">Multi-User</p>
@@ -124,8 +130,8 @@ export default function Login() {
                 </div>
               </div>
 
-              <button type="submit" className="btn-primary w-full py-3 mt-2">
-                <span>Sign In</span>
+              <button type="submit" disabled={submitting} className="btn-primary w-full py-3 mt-2">
+                <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -144,7 +150,7 @@ export default function Login() {
           <div className="mt-4 p-3.5 rounded-xl bg-blue-50/80 dark:bg-slate-800/70 border border-blue-100 dark:border-slate-700 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-400">
             <Info className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0 mt-0.5" />
             <span>
-              <strong>Demo Auth Notice:</strong> Accounts are stored locally in browser LocalStorage for educational demonstration. This is not production-grade authentication.
+              <strong>Secure Backend:</strong> Passwords are hashed with bcrypt and authenticated via JWT tokens with PostgreSQL persistence.
             </span>
           </div>
         </div>

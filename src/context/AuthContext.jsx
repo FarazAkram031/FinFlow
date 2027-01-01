@@ -1,12 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  STORAGE_KEYS,
-  getData,
-  saveData,
-  updateData,
-  deleteData,
-  generateId,
-} from '../services/storage';
+import { apiRequest, getToken, setToken, clearToken } from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -15,21 +8,25 @@ const DEFAULT_SETTINGS = {
   currency: 'INR',
 };
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const stored = getData(STORAGE_KEYS.CURRENT_USER, null);
-    return stored && typeof stored === 'object' && stored.id ? stored : null;
-  });
-
-  const [settings, setSettings] = useState(() => {
-    const allSettings = getData(STORAGE_KEYS.SETTINGS, {});
-    if (allSettings && typeof allSettings === 'object' && !Array.isArray(allSettings)) {
-      return { ...DEFAULT_SETTINGS, ...allSettings };
+function readCachedTheme() {
+  try {
+    const raw = window.localStorage.getItem('finance_settings');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...DEFAULT_SETTINGS, ...parsed };
     }
-    return DEFAULT_SETTINGS;
-  });
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SETTINGS;
+}
 
-  // Sync dark mode class on <html>
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [settings, setSettings] = useState(readCachedTheme);
+  const [loading, setLoading] = useState(() => Boolean(getToken()));
+
+  // Sync dark mode class on <html> and cache theme locally for fast reload
   useEffect(() => {
     const root = document.documentElement;
     if (settings.theme === 'dark') {
@@ -37,152 +34,151 @@ export function AuthProvider({ children }) {
     } else {
       root.classList.remove('dark');
     }
-    saveData(STORAGE_KEYS.SETTINGS, settings);
+    try {
+      window.localStorage.setItem('finance_settings', JSON.stringify(settings));
+    } catch {
+      // ignore
+    }
   }, [settings]);
 
-  const toggleTheme = useCallback(() => {
-    setSettings((prev) => ({
-      ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
-    }));
-  }, []);
-
-  const updateSettings = useCallback((updates) => {
-    setSettings((prev) => ({ ...prev, ...updates }));
-  }, []);
-
-  const register = useCallback(({ name, email, password }) => {
-    const trimmedName = name.trim();
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!trimmedName || !normalizedEmail || !password) {
-      return { success: false, error: 'All fields are required.' };
-    }
-    if (password.length < 6) {
-      return { success: false, error: 'Password must be at least 6 characters.' };
+  // Verify existing JWT session on initial mount
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      setLoading(false);
+      return;
     }
 
-    const users = getData(STORAGE_KEYS.USERS, []);
-    const exists = users.some(
-      (u) => u && u.email && u.email.toLowerCase() === normalizedEmail
-    );
-    if (exists) {
-      return { success: false, error: 'An account with this email already exists.' };
-    }
+    let active = true;
+    apiRequest('/auth/me')
+      .then((data) => {
+        if (!active) return;
+        setUser(data.user);
+        setSettings({
+          theme: data.user.theme || 'light',
+          currency: data.user.currency || 'INR',
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        clearToken();
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-    const newUser = {
-      id: generateId('usr'),
-      name: trimmedName,
-      email: normalizedEmail,
-      password, // Demo-only local storage authentication
-      phone: '',
-      role: 'Student / Personal Account',
-      createdAt: new Date().toISOString(),
+    return () => {
+      active = false;
     };
-
-    saveData(STORAGE_KEYS.USERS, [...users, newUser]);
-
-    const sessionUser = { ...newUser };
-    delete sessionUser.password;
-    saveData(STORAGE_KEYS.CURRENT_USER, sessionUser);
-    setUser(sessionUser);
-
-    return { success: true, user: sessionUser };
   }, []);
 
-  const login = useCallback(({ email, password }) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail || !password) {
-      return { success: false, error: 'Please enter both email and password.' };
+  const persistSettingsToServer = useCallback(async (nextSettings) => {
+    if (!getToken()) return;
+    try {
+      const data = await apiRequest('/auth/settings', {
+        method: 'PUT',
+        body: JSON.stringify(nextSettings),
+      });
+      if (data?.user) {
+        setUser(data.user);
+      }
+    } catch (err) {
+      console.warn('Could not sync settings to server:', err.message);
     }
+  }, []);
 
-    const users = getData(STORAGE_KEYS.USERS, []);
-    const found = users.find(
-      (u) =>
-        u &&
-        u.email &&
-        u.email.toLowerCase() === normalizedEmail &&
-        u.password === password
-    );
+  const toggleTheme = useCallback(() => {
+    setSettings((prev) => {
+      const next = { ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' };
+      persistSettingsToServer(next);
+      return next;
+    });
+  }, [persistSettingsToServer]);
 
-    if (!found) {
-      return { success: false, error: 'Invalid email or password.' };
+  const updateSettings = useCallback(
+    (updates) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...updates };
+        persistSettingsToServer(next);
+        return next;
+      });
+    },
+    [persistSettingsToServer]
+  );
+
+  const register = useCallback(async ({ name, email, password }) => {
+    try {
+      const data = await apiRequest('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name, email, password }),
+      });
+      setToken(data.token);
+      setUser(data.user);
+      setSettings({
+        theme: data.user.theme || 'light',
+        currency: data.user.currency || 'INR',
+      });
+      return { success: true, user: data.user };
+    } catch (err) {
+      return { success: false, error: err.message };
     }
+  }, []);
 
-    const sessionUser = { ...found };
-    delete sessionUser.password;
-    saveData(STORAGE_KEYS.CURRENT_USER, sessionUser);
-    setUser(sessionUser);
-
-    return { success: true, user: sessionUser };
+  const login = useCallback(async ({ email, password }) => {
+    try {
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      setToken(data.token);
+      setUser(data.user);
+      setSettings({
+        theme: data.user.theme || 'light',
+        currency: data.user.currency || 'INR',
+      });
+      return { success: true, user: data.user };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
   }, []);
 
   const logout = useCallback(() => {
-    deleteData(STORAGE_KEYS.CURRENT_USER);
+    clearToken();
     setUser(null);
   }, []);
 
-  const updateProfile = useCallback(
-    ({ name, email, phone, role }) => {
-      if (!user) return { success: false, error: 'No active user session.' };
-      const normalizedEmail = email.trim().toLowerCase();
-      const users = getData(STORAGE_KEYS.USERS, []);
+  const updateProfile = useCallback(async ({ name, email, phone, role }) => {
+    try {
+      const data = await apiRequest('/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ name, email, phone, role }),
+      });
+      setUser(data.user);
+      return { success: true, user: data.user };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }, []);
 
-      const duplicate = users.some(
-        (u) =>
-          u &&
-          u.id !== user.id &&
-          u.email &&
-          u.email.toLowerCase() === normalizedEmail
-      );
-      if (duplicate) {
-        return { success: false, error: 'That email is already used by another account.' };
-      }
-
-      const updates = {
-        name: name.trim(),
-        email: normalizedEmail,
-        phone: (phone || '').trim(),
-        role: (role || '').trim(),
-      };
-
-      updateData(STORAGE_KEYS.USERS, user.id, updates);
-      const nextSession = { ...user, ...updates };
-      saveData(STORAGE_KEYS.CURRENT_USER, nextSession);
-      setUser(nextSession);
-
-      return { success: true, user: nextSession };
-    },
-    [user]
-  );
-
-  const changePassword = useCallback(
-    ({ currentPassword, newPassword }) => {
-      if (!user) return { success: false, error: 'No active user session.' };
-      if (!currentPassword || !newPassword) {
-        return { success: false, error: 'Please fill in all password fields.' };
-      }
-      if (newPassword.length < 6) {
-        return { success: false, error: 'New password must be at least 6 characters.' };
-      }
-
-      const users = getData(STORAGE_KEYS.USERS, []);
-      const record = users.find((u) => u && u.id === user.id);
-      if (!record || record.password !== currentPassword) {
-        return { success: false, error: 'Current password is incorrect.' };
-      }
-
-      updateData(STORAGE_KEYS.USERS, user.id, { password: newPassword });
+  const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
+    try {
+      await apiRequest('/auth/password', {
+        method: 'PUT',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
       return { success: true };
-    },
-    [user]
-  );
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }, []);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         settings,
+        loading,
         isAuthenticated: Boolean(user),
         register,
         login,

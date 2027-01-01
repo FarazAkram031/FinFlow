@@ -14,8 +14,22 @@ import Reports from './pages/Reports';
 import Transactions from './pages/Transactions';
 import Profile from './pages/Profile';
 
+function AuthLoadingScreen() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0F172A]">
+      <div className="flex flex-col items-center gap-3">
+        <div className="w-10 h-10 rounded-full border-4 border-blue-200 border-t-[#2563EB] animate-spin" />
+        <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+          Restoring session...
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) return <AuthLoadingScreen />;
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
@@ -23,7 +37,8 @@ function ProtectedRoute({ children }) {
 }
 
 function PublicRoute({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) return <AuthLoadingScreen />;
   if (isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
   }

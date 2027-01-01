@@ -14,8 +14,9 @@ export default function Register() {
     confirmPassword: '',
   });
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -36,18 +37,23 @@ export default function Register() {
       return;
     }
 
-    const result = register({
-      name: form.name,
-      email: form.email,
-      password: form.password,
-    });
+    setSubmitting(true);
+    try {
+      const result = await register({
+        name: form.name,
+        email: form.email,
+        password: form.password,
+      });
 
-    if (!result.success) {
-      setError(result.error);
-      return;
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+
+      navigate('/dashboard', { replace: true });
+    } finally {
+      setSubmitting(false);
     }
-
-    navigate('/dashboard', { replace: true });
   };
 
   return (
@@ -180,8 +186,8 @@ export default function Register() {
                 </div>
               </div>
 
-              <button type="submit" className="btn-primary w-full py-3 mt-2">
-                <span>Create Account</span>
+              <button type="submit" disabled={submitting} className="btn-primary w-full py-3 mt-2">
+                <span>{submitting ? 'Creating Account...' : 'Create Account'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -200,7 +206,7 @@ export default function Register() {
           <div className="mt-4 p-3.5 rounded-xl bg-blue-50/80 dark:bg-slate-800/70 border border-blue-100 dark:border-slate-700 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-400">
             <Info className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0 mt-0.5" />
             <span>
-              Demonstration authentication only: credentials are stored in your browser&apos;s LocalStorage.
+              Your account and financial records are securely stored in PostgreSQL via the Express REST API.
             </span>
           </div>
         </div>

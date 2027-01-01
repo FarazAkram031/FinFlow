@@ -34,13 +34,13 @@ export default function Profile() {
   const [clearConfirm, setClearConfirm] = useState('');
   const [dataMsg, setDataMsg] = useState('');
 
-  const handleProfileSave = (e) => {
+  const handleProfileSave = async (e) => {
     e.preventDefault();
     if (!profileForm.name.trim() || !profileForm.email.trim()) {
       setProfileMsg({ type: 'error', text: 'Name and email are required.' });
       return;
     }
-    const res = updateProfile(profileForm);
+    const res = await updateProfile(profileForm);
     if (!res.success) {
       setProfileMsg({ type: 'error', text: res.error });
     } else {
@@ -48,13 +48,13 @@ export default function Profile() {
     }
   };
 
-  const handlePasswordSave = (e) => {
+  const handlePasswordSave = async (e) => {
     e.preventDefault();
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       setPasswordMsg({ type: 'error', text: 'New passwords do not match.' });
       return;
     }
-    const res = changePassword({
+    const res = await changePassword({
       currentPassword: passwordForm.currentPassword,
       newPassword: passwordForm.newPassword,
     });
@@ -66,11 +66,15 @@ export default function Profile() {
     }
   };
 
-  const handleClearData = () => {
+  const handleClearData = async () => {
     if (clearConfirm !== 'CLEAR') return;
-    clearAllData();
-    setClearConfirm('');
-    setDataMsg('All financial data for your account has been cleared.');
+    try {
+      await clearAllData();
+      setClearConfirm('');
+      setDataMsg('All financial data for your account has been cleared from PostgreSQL.');
+    } catch (err) {
+      setDataMsg(err.message || 'Failed to clear data.');
+    }
   };
 
   return (
@@ -291,9 +295,13 @@ export default function Profile() {
             </p>
           </div>
           <button
-            onClick={() => {
-              loadSampleData();
-              setDataMsg('Sample demonstration records added to your account!');
+            onClick={async () => {
+              try {
+                await loadSampleData();
+                setDataMsg('Sample demonstration records added to PostgreSQL!');
+              } catch (err) {
+                setDataMsg(err.message || 'Failed to load sample data.');
+              }
             }}
             className="btn-secondary shrink-0"
           >
